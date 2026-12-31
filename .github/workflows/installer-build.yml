@@ -102,6 +102,8 @@ jobs:
           $programs = [Environment]::GetFolderPath('Programs')
           $link = Join-Path $desktop 'Aeternum Imperium (Standardinstallation).lnk'
           $menu = Join-Path $programs 'Aeternum Imperium Standardinstallation/Aeternum Imperium.lnk'
+          $expectedAppUrl = ([System.Uri]::new($payload)).AbsoluteUri
+          $expectedArgs = '--app="' + $expectedAppUrl + '" --no-first-run'
           function Install-Game {
             $p = Start-Process -FilePath $env:AGAME_EXE -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',"/DIR=`"$testDir`"","/LOG=`"$log`"",'/TASKS=desktopicon') -PassThru -Wait
             if ($p.ExitCode -ne 0) { throw "Installer exit code $($p.ExitCode)" }
@@ -111,12 +113,33 @@ jobs:
             foreach ($path in @($link,$menu)) {
               if (!(Test-Path $path)) { throw "Missing shortcut: $path" }
               $shortcut = $shell.CreateShortcut($path)
-              if ($shortcut.TargetPath -ne $payload) { throw 'Incorrect shortcut target' }
+              if (!(Test-Path -LiteralPath $shortcut.TargetPath) -or ([IO.Path]::GetFileName($shortcut.TargetPath) -notin @('msedge.exe','chrome.exe'))) { throw 'Shortcut must target installed browser executable, not HTML' }
+              if ($shortcut.Arguments -ne $expectedArgs) { throw "Incorrect app-mode arguments: $($shortcut.Arguments) vs $expectedArgs" }
+              if ($shortcut.WorkingDirectory -ne $testDir) { throw 'Incorrect working directory' }
               if (!$shortcut.IconLocation.StartsWith($icon,[StringComparison]::OrdinalIgnoreCase)) { throw 'Incorrect shortcut icon' }
             }
           }
           Install-Game
-          Write-Host 'PASS: full installation from empty directory, original HTML/ICO and two working shortcut targets'
+          Write-Host 'PASS: full installation from empty directory, original HTML/ICO and both app-mode shortcuts'
+          $shell = New-Object -ComObject WScript.Shell
+          $target = $shell.CreateShortcut($link).TargetPath
+          $browserName = [IO.Path]::GetFileNameWithoutExtension($target)
+          $before = @(Get-Process -Name $browserName -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+          Start-Process -FilePath $link
+          $launched = $false
+          $window = $false
+          for ($i=0; $i -lt 30; $i++) {
+            Start-Sleep -Seconds 1
+            $p = @(Get-CimInstance Win32_Process -Filter "Name='$browserName.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('--app=') -and $_.CommandLine.Contains($expectedAppUrl) })
+            if ($p.Count) { $launched = $true }
+            $w = @(Get-Process -Name $browserName -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match 'Aeternum Imperium' })
+            if ($w.Count) { $window = $true }
+            if ($launched -and $window) { break }
+          }
+          if (!$launched) { throw 'Actual shortcut launch did not create an app-mode browser process' }
+          if ($window) { $launchReport = 'PASS: actual shortcut launches app-mode process and game-titled window' } else { $launchReport = 'PASS: actual shortcut launches app-mode process; game window title not observable on hosted runner' }
+          Write-Host $launchReport
+          Get-Process -Name $browserName -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $before } | Stop-Process -Force -ErrorAction SilentlyContinue
           $sentinel = Join-Path $testDir 'keep-save-backup.json'
           Set-Content -Path $sentinel -Value '{"keep":true}'
           $saveHash = (Get-FileHash $sentinel).Hash
@@ -135,11 +158,12 @@ jobs:
             "Installer SHA256: $env:AGAME_EXE_SHA",
             'Official Inno Setup 6.7.4: pinned SHA256 and valid Authenticode signature',
             'PASS: source release and HTML payload hashes',
-            'PASS: Windows fresh install, file hashes, desktop and Start menu shortcut targets',
+            'PASS: Windows fresh install, file hashes, desktop and Start menu native app-mode shortcut targets',
+            $launchReport,
             'PASS: reinstall preserves unrelated test backup',
             'PASS: uninstall removes game/shortcuts and preserves unrelated backup',
             "Defender: $env:AGAME_SCAN",
-            'Installer binary unsigned; Malwarebytes and interactive GUI/device tests not performed.'
+            'Installer binary unsigned; Malwarebytes and visual/user-device tests not performed.'
           )
           $report | Set-Content -Path 'installer/Output/BUILD_REPORT.txt' -Encoding utf8
 
