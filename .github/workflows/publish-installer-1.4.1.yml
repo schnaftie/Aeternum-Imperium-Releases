@@ -1,0 +1,67 @@
+name: Publish tested 1.4.1 installer to existing release
+on:
+  push:
+    branches:
+      - installer/1.4.1
+    paths:
+      - '.github/workflows/publish-installer-1.4.1.yml'
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: agame-release-1.4.1-installer
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'schnaftie/Aeternum-Imperium-Releases'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: schnaftie/Aeternum-Imperium-Releases
+    steps:
+      - name: Verify and publish exactly the already tested installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          filename=Aeternum_Imperium_1.4.1_Installer.zip
+          expected=cefc2092b53f10ded057a36797789645912c41e62bb59e6a7956c900815815ef
+          release_id=505247213
+          gh api "repos/$GH_REPO/releases/tags/1.4.1" > release.json
+          jq -e --argjson id "$release_id" '.id == $id and .tag_name == "1.4.1" and .draft == false and .prerelease == false' release.json >/dev/null
+          jq -e '.assets | any(.name == "Aeternum_Imperium_1.4.1_Windows.zip" and .digest == "sha256:e7e5e74bd2b6e9510bd567ab39a1eced1f31bc1d35cc6b7eeac9dffdae4725f1")' release.json >/dev/null
+          if jq -e --arg n "$filename" '.assets | any(.name == $n)' release.json >/dev/null; then
+            echo "Installer already attached; stopping to avoid duplicate upload."
+            exit 1
+          fi
+          gh api "repos/$GH_REPO/actions/artifacts/18362435909" > artifact.json
+          jq -e --arg digest "sha256:$expected" '.digest == $digest and .expired == false and .workflow_run.id == 53043214084 and .workflow_run.head_sha == "82ff0f9ba4ccd066a417e563dd0f64f9284950fa"' artifact.json >/dev/null
+          curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GH_REPO/actions/artifacts/18362435909/zip" --output "$filename"
+          printf '%s  %s\n' "$expected" "$filename" | sha256sum --check
+          unzip -tq "$filename"
+          unzip -p "$filename" Aeternum_Imperium_1.4.1_Setup.exe | sha256sum | grep -Fx '6999563a952e039087920acd6328077bf73b0d88ed9463ec65e29b0cdae23019  -'
+          unzip -p "$filename" BUILD_REPORT.txt | grep -F 'PASS: actual shortcut launches app-mode process and game-titled window'
+          gh release upload 1.4.1 "$filename"
+          gh api "repos/$GH_REPO/releases/tags/1.4.1" > updated.json
+          jq -e --arg n "$filename" --arg digest "sha256:$expected" '.assets | any(.name == $n and .digest == $digest and .size == 25423016)' updated.json >/dev/null
+          cat > note.md <<'INSTALLER_NOTE'
+          ## Windows-Installer korrigiert (31.12.2026)
+
+          **Bitte den neuen [Aeternum_Imperium_1.4.1_Installer.zip](https://github.com/schnaftie/Aeternum-Imperium-Releases/releases/download/1.4.1/Aeternum_Imperium_1.4.1_Installer.zip) verwenden.** Die ältere Windows-ZIP mit den Installationsskripten bleibt nur zur Historie erhalten und ist nicht mehr die empfohlene Installation.
+
+          - Enthält das vollständige Spiel, Original-Logo, grafisches Setup und Startverknüpfungen. Keine Vorversion oder zusätzliche Installationsprogramme erforderlich.
+          - Korrigierter Spielstart im eigenen App-Modus-Fenster (bereits vorhandener Edge oder Chrome, ohne normale Browser-Tabs und Adressleiste).
+          - Vorher Spiel schließen und vorhandenen Spielstand als JSON außerhalb aller Spielordner sichern.
+          - **Installationspfad:** Bei einer echten Neuinstallation ohne vorhandene Installation den vorgeschlagenen Zusatz `\\Standardinstallation` entfernen (z. B. `%LOCALAPPDATA%\\Aeternum Imperium`). Bei einer Aktualisierung unbedingt den bisherigen tatsächlichen Installationspfad beibehalten, auch wenn dieser bereits auf `Standardinstallation` endet. Nicht einfach vorhandene Ordner löschen oder verschieben. Bei einem Pfad- oder Profilwechsel Spielstand aus JSON importieren, erst nach Kontrolle alte Installation bereinigen. Keine parallelen Neuinstallationen anlegen.
+          - ZIP vollständig entpacken, `Aeternum_Imperium_1.4.1_Setup.exe` ausführen und die erneuerte Desktop-Verknüpfung verwenden.
+          - Windows-Build, Neuinstallation, App-Modus-Start mit Spiel-Fenstertitel, Reparatur und Deinstallation technisch erfolgreich geprüft. Installer unsigniert; Virenschutzprüfung auf dem eigenen PC bleibt erforderlich. Bei Warnung nicht fortfahren oder Sicherheitssoftware deaktivieren.
+
+          Die Spielversion und der Spielinhalt bleiben unverändert. Die folgenden vollständigen Patchnotes gelten weiterhin.
+
+          ---
+          INSTALLER_NOTE
+          jq -r '.body' updated.json >> note.md
+          gh release edit 1.4.1 --notes-file note.md
+          gh api "repos/$GH_REPO/releases/tags/1.4.1" | jq -e --arg n "$filename" --arg digest "sha256:$expected" '(.body | startswith("## Windows-Installer korrigiert (31.12.2026)")) and (.assets | any(.name == $n and .digest == $digest))' >/dev/null
+          echo "Verified existing release now has corrected installer and installation note."
