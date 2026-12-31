@@ -1,0 +1,17 @@
+﻿Aeternum Imperium 1.4.1 - eigenständige Standardinstallation
+
+Bitte vor der Installation das Spiel schließen. Exportiere einen vorhandenen
+Spielstand als JSON und speichere ihn außerhalb des Spielordners.
+
+Dieser Installer benötigt keine ältere Version. Er installiert nur die
+Spiel-HTML, das Spielsymbol und die gewünschten Verknüpfungen. Die bisherigen
+Installationen, Edge-/Chrome-Spielprofile und JSON-Sicherungen werden weder
+übernommen noch gelöscht. Für die erste Standardinstallation bitte den
+separaten vorgeschlagenen Ordner beibehalten.
+
+Das Spiel startet über den Standardbrowser. Importiere bei Bedarf deinen
+bisherigen JSON-Spielstand. Zukünftige Standardinstallationen sollen dieselbe
+App-ID und denselben Spielpfad verwenden.
+
+Kein automatischer Browserstart, keine Administratorrechte, keine
+PowerShell-Skripte, keine selbst kompilierten temporären Startprogramme.

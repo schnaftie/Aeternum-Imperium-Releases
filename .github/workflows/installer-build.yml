@@ -1,0 +1,155 @@
+name: Aeternum Imperium - Windows installer candidate
+on:
+  push:
+    branches:
+      - installer/1.4.1
+    paths:
+      - '.github/workflows/installer-build.yml'
+      - 'installer/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout pinned project files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Verify published payload and installer artwork
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/schnaftie/Aeternum-Imperium-Releases/releases/download/1.4.1/Aeternum_Imperium_1.4.1_Windows.zip'
+          $zip = Join-Path $env:RUNNER_TEMP 'agame-release-1.4.1.zip'
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'e7e5e74bd2b6e9510bd567ab39a1eced1f31bc1d35cc6b7eeac9dffdae4725f1') { throw 'Published ZIP hash mismatch' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $dest = Join-Path $PWD 'installer/payload'
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            $entry = $archive.GetEntry('Aeternum_Imperium.html')
+            if (!$entry) { throw 'Game payload missing' }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $dest 'Aeternum_Imperium.html'), $true)
+          } finally { $archive.Dispose() }
+          if ((Get-FileHash 'installer/payload/Aeternum_Imperium.html').Hash -ne 'e0b6b6cdc5257320e123c84299a9a26fb561794fd0221e5568eb3778f3ed12af') { throw 'Game payload hash mismatch' }
+          if ((Get-FileHash 'installer/assets/Aeternum_Imperium.ico').Hash -ne '592094a4892fac2c1ec73d9cc60d32a7fcc7f1e4fbb41e7afd398b01b4748bba') { throw 'Icon hash mismatch' }
+
+      - name: Download and verify official Inno Setup compiler
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $compilerSetup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $compilerSetup
+          if ((Get-FileHash $compilerSetup).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') { throw 'Vendor compiler SHA256 mismatch' }
+          $sig = Get-AuthenticodeSignature $compilerSetup
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Pyrsys B\.V\.') { throw "Vendor signature verification failed: $($sig.Status)" }
+          Write-Host "Compiler signature valid: $($sig.SignerCertificate.Subject)"
+          $compilerDir = Join-Path $env:RUNNER_TEMP 'Agame-Inno-6.7.4'
+          $p = Start-Process -FilePath $compilerSetup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',"/DIR=`"$compilerDir`"") -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Compiler installation failed: $($p.ExitCode)" }
+          $iscc = Join-Path $compilerDir 'ISCC.exe'
+          if (!(Test-Path $iscc)) { throw 'ISCC.exe missing' }
+          "AGAME_ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Compile the graphical Windows installer
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & $env:AGAME_ISCC 'installer/Setup.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Inno compiler failed' }
+          $exe = Get-Item 'installer/Output/Aeternum_Imperium_1.4.1_Setup.exe'
+          if ($exe.Length -lt 10000000) { throw 'Setup size implausible' }
+          $hash = (Get-FileHash $exe.FullName).Hash.ToLowerInvariant()
+          "Installer SHA256=$hash"
+          "AGAME_EXE=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "AGAME_EXE_SHA=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Check Windows Defender if available
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $scan = 'Unavailable: Windows Defender real-time protection not active on hosted runner'
+          $mp = $null
+          try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch { Write-Host 'Defender status unavailable on runner' }
+          if ($mp -and $mp.AntivirusEnabled -and $mp.RealTimeProtectionEnabled) {
+            $before = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object { $_.Resources -match [regex]::Escape($env:AGAME_EXE) })
+            if ($before.Count) { throw 'Existing detection for installer candidate' }
+            Start-MpScan -ScanType CustomScan -ScanPath $env:AGAME_EXE -ErrorAction Stop
+            $after = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object { $_.Resources -match [regex]::Escape($env:AGAME_EXE) })
+            if ($after.Count -or !(Test-Path $env:AGAME_EXE)) { throw 'Defender detected or quarantined candidate' }
+            $scan = 'Windows Defender active: on-demand scan returned without matching detection'
+          }
+          Write-Host $scan
+          "AGAME_SCAN=$scan" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Test full installation, repair and uninstall on clean Windows
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $testDir = Join-Path $env:RUNNER_TEMP 'Agame installation test'
+          if (Test-Path $testDir) { throw 'Test directory already exists' }
+          $log = Join-Path $env:RUNNER_TEMP 'agame-setup.log'
+          $payload = Join-Path $testDir 'Aeternum_Imperium_Standard.html'
+          $icon = Join-Path $testDir 'Aeternum_Imperium.ico'
+          $desktop = [Environment]::GetFolderPath('Desktop')
+          $programs = [Environment]::GetFolderPath('Programs')
+          $link = Join-Path $desktop 'Aeternum Imperium (Standardinstallation).lnk'
+          $menu = Join-Path $programs 'Aeternum Imperium Standardinstallation/Aeternum Imperium.lnk'
+          function Install-Game {
+            $p = Start-Process -FilePath $env:AGAME_EXE -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',"/DIR=`"$testDir`"","/LOG=`"$log`"",'/TASKS=desktopicon') -PassThru -Wait
+            if ($p.ExitCode -ne 0) { throw "Installer exit code $($p.ExitCode)" }
+            if ((Get-FileHash $payload).Hash -ne 'e0b6b6cdc5257320e123c84299a9a26fb561794fd0221e5568eb3778f3ed12af') { throw 'Installed HTML does not match' }
+            if ((Get-FileHash $icon).Hash -ne '592094a4892fac2c1ec73d9cc60d32a7fcc7f1e4fbb41e7afd398b01b4748bba') { throw 'Installed icon does not match' }
+            $shell = New-Object -ComObject WScript.Shell
+            foreach ($path in @($link,$menu)) {
+              if (!(Test-Path $path)) { throw "Missing shortcut: $path" }
+              $shortcut = $shell.CreateShortcut($path)
+              if ($shortcut.TargetPath -ne $payload) { throw 'Incorrect shortcut target' }
+              if (!$shortcut.IconLocation.StartsWith($icon,[StringComparison]::OrdinalIgnoreCase)) { throw 'Incorrect shortcut icon' }
+            }
+          }
+          Install-Game
+          Write-Host 'PASS: full installation from empty directory, original HTML/ICO and two working shortcut targets'
+          $sentinel = Join-Path $testDir 'keep-save-backup.json'
+          Set-Content -Path $sentinel -Value '{"keep":true}'
+          $saveHash = (Get-FileHash $sentinel).Hash
+          Install-Game
+          if ((Get-FileHash $sentinel).Hash -ne $saveHash) { throw 'Existing unrelated file was altered' }
+          Write-Host 'PASS: reinstall/repair, test backup unchanged'
+          $uninstall = Get-ChildItem -LiteralPath $testDir -Filter 'unins*.exe' | Select-Object -First 1
+          if (!$uninstall) { throw 'Uninstaller missing' }
+          $p = Start-Process -FilePath $uninstall.FullName -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Uninstall failed: $($p.ExitCode)" }
+          if ((Get-FileHash $sentinel).Hash -ne $saveHash) { throw 'Uninstall altered unrelated backup' }
+          if ((Test-Path $payload) -or (Test-Path $link) -or (Test-Path $menu)) { throw 'Uninstall did not remove program files/shortcuts' }
+          Write-Host 'PASS: uninstall preserves unrelated backup'
+          $report = @(
+            'Aeternum Imperium 1.4.1 - Windows installer build candidate',
+            "Installer SHA256: $env:AGAME_EXE_SHA",
+            'Official Inno Setup 6.7.4: pinned SHA256 and valid Authenticode signature',
+            'PASS: source release and HTML payload hashes',
+            'PASS: Windows fresh install, file hashes, desktop and Start menu shortcut targets',
+            'PASS: reinstall preserves unrelated test backup',
+            'PASS: uninstall removes game/shortcuts and preserves unrelated backup',
+            "Defender: $env:AGAME_SCAN",
+            'Installer binary unsigned; Malwarebytes and interactive GUI/device tests not performed.'
+          )
+          $report | Set-Content -Path 'installer/Output/BUILD_REPORT.txt' -Encoding utf8
+
+      - name: Upload tested installer candidate and report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Aeternum-Imperium-1.4.1-Installer
+          path: |
+            installer/Output/Aeternum_Imperium_1.4.1_Setup.exe
+            installer/Output/BUILD_REPORT.txt
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
