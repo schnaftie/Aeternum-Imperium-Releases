@@ -16,9 +16,9 @@ for(const [width,height,theme] of [[1440,900,'Original'],[1440,900,'Redesign'],[
  await scoped(page,t=>{const w=createWorld({npcCount:0,seed:174,now:0}),e=w.empires.player,p=w.planets[e.colonies[0]];
  for(const [i,d] of BUILDINGS.entries())p.levels[d.id]=i%8+1;
  p.levels.metal_extractor=60;const moon=makeMoon(w,p,e);moon.levels.lunar_habitat=2;p.ships={capital_vessel:60,light_freighter:5000,heavy_destroyer:13,mobile_fortress:2,solar_satellite:30,nova_freighter:50};
- globalThis.fixture={w,e,p,moon};globalThis.baseline=JSON.stringify(w);
+ globalThis.fixture={w,e,p,moon};
  transport={mode:'solo',snapshot:async(pid,sys)=>viewWorld(w,e.id,pid,sys),command:async(cmd)=>{if(cmd.type!=='visit')throw Error('3D navigation must not issue gameplay command')}};
- document.getElementById('menu32')?.remove();view=viewWorld(w,e.id,p.id,p.system);activeId=p.id;sector=p.system;activePage='overview';applyTheme157(t,false);render();
+ document.getElementById('menu32')?.remove();view=viewWorld(w,e.id,p.id,p.system);activeId=p.id;sector=p.system;activePage='overview';applyTheme157(t,false);render();globalThis.baseline=JSON.stringify(w);
  },theme);
  const pic=page.locator('button.orbit-image174');await pic.waitFor();assert.equal(await pic.count(),1);
  assert.equal(await page.locator('.orbit-entry174').count(),0);
@@ -55,9 +55,9 @@ for(const [width,height,theme] of [[1440,900,'Original'],[1440,900,'Redesign'],[
  await page.screenshot({path:dir+'/'+width+'-'+theme+'-near.png'});
  await page.locator('[data-action=orbit-reset174]').click();await scopedWait(page,()=>orbit174.renderer.camera.distance===8);
  await page.locator('[data-action=orbit-close174]').click();await pic.waitFor();
- assert.equal(await page.locator('#orbit174').count(),0);
+ assert.equal(await page.locator('#orbit174').count(),0);assert.ok(await scoped(page,()=>JSON.stringify(fixture.w)===baseline),'planet view read-only');
  // The ordinary colony selector stays, but is not a second 3D entry. Select actual moon.
- await scoped(page,()=>{const w=fixture.w,e=fixture.e,m=fixture.moon;view=viewWorld(w,e.id,m.id,m.system);activeId=m.id;render()});
+ await scoped(page,()=>{const w=fixture.w,e=fixture.e,m=fixture.moon;view=viewWorld(w,e.id,m.id,m.system);activeId=m.id;render();globalThis.baseline=JSON.stringify(w)});
  await pic.waitFor();if(mobile)await pic.tap();else await pic.click();
  await page.locator('.orbit-ready174').waitFor();await scopedWait(page,()=>orbit174.renderer?.data?.planet?.kind==='moon');
  assert.equal(await scoped(page,()=>orbit174.renderer.data.planet.id),await scoped(page,()=>fixture.moon.id));
