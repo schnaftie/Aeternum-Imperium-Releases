@@ -13,8 +13,8 @@ def rep(a,b):
 start=s.index('/* Aeternum Imperium: optional local 3D viewing scene. No gameplay commands. */')
 end=s.index('\n',s.index("PATCH_NOTES134['1.4.1'].push(['orbit174'",start))
 # Retain surrounding game, media, storage schema, version and protocol.
-s=s[:start]+(here/'orbit-hotfix.js').read_text().rstrip()+s[end:]
-s,n=re.subn(r'<style id="orbit174-css">[\s\S]*?</style>',lambda _: '<style id="orbit174-css">'+(here/'orbit-hotfix.css').read_text()+'</style>', s,count=1)
+s=s[:start]+(here/'orbit-hotfix.js').read_text(encoding='utf-8').rstrip()+s[end:]
+s,n=re.subn(r'<style id="orbit174-css">[\s\S]*?</style>',lambda _: '<style id="orbit174-css">'+(here/'orbit-hotfix.css').read_text(encoding='utf-8')+'</style>', s,count=1)
 assert n==1
 rep("'+pic(planetImg(p),'overview-art161',p.name)+'","'+orbImageButton174(p,'overview-art161')+'")
 rep('''<section class="hero" style="--hero:url('+asset(planetImg(p))+')"><div class="hero-content">''','''<section class="hero overview-original174">'+orbImageButton174(p,'overview-art-original174')+'<div class="hero-content">''')
