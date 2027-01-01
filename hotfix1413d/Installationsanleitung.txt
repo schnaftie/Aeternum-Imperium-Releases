@@ -1,0 +1,42 @@
+AETERNUM IMPERIUM 1.4.1 – 3D-HOTFIX
+==================================
+
+Update einer bestehenden 1.4.1-Standardinstallation:
+1. In Einstellungen > Universums-Einstellungen einen JSON-Spielstand
+   exportieren; außerhalb des Installationsordners aufbewahren.
+2. Spiel vollständig schließen. ZIP entpacken.
+3. Aeternum_Imperium_1.4.1_3D_Hotfix_Setup.exe öffnen.
+4. Den automatisch erkannten bisherigen Installationsordner unverändert
+   lassen. Auch einen vorhandenen Zusatz Standardinstallation beibehalten.
+   NICHT vorher deinstallieren, verschieben oder den Browser wechseln.
+5. Installieren und mit der bisherigen Verknüpfung starten. Spielstand
+   und Einstellungen prüfen. Falls nötig das exportierte JSON importieren.
+
+Eine vorhandene Standardinstallation wird nicht parallel in einen anderen
+Ordner kopiert. Die vorherige HTML wird einmal unter Backups\vor-3D-Hotfix.html
+gesichert. Dieser Sicherungsordner ist keine zweite Installation. Die
+spielinterne Autosicherung wird beim ersten Start vor Offline-Fortschritt
+angelegt, die manuelle Sicherung bleibt bestehen. Der übliche automatische
+Sicherungsrhythmus läuft danach weiter. JSON zusätzlich exportieren.
+Die gespeicherten Browserdaten werden nicht verschoben oder gelöscht.
+
+Neuinstallation ist ebenfalls möglich, sofern keine Standardinstallation
+vorhanden ist: kompletter Spielinhalt, kein zusätzliches Programm nötig
+(Edge oder Chrome muss wie bisher installiert sein). Der spätere Wechsel
+in den Windows-Programmordner ist nicht Teil dieses Hotfixes. Bei einer
+älteren skriptbasierten Installation mit abweichender HTML bzw. einem
+abweichenden Browserprofil nicht blind überschreiben; vorher JSON sichern.
+
+Das Setup verwendet das eigene Logo, dieselbe App-ID und das bisherige
+eigenständige Spielfenster. Setup ist nicht digital signiert; bei einer
+Malware-/Virenschutzwarnung Installation abbrechen und melden. Keine
+Sicherheitsausnahmen setzen. BUILD_REPORT.txt enthält die echten CI-Tests.
+
+HOTFIX
+- Großes Planetenbild füllt die vorgesehene Fläche, öffnet per Maus, Touch
+  und Tastatur die 3D-Ansicht der ausgewählten Kolonie bzw. des Mondes.
+- Separater Einstieg entfällt; normale Kolonieauswahl bleibt erhalten.
+- Umlaufende Perspektivkamera, feste Oberfläche/Gebäude, vorhandene
+  Anfangsgröße und deutlich erweiterter manueller Nahzoom.
+- Kamera zurücksetzen, pausieren, statischer Fallback bei fehlendem WebGL.
+- Originaldesign und Redesign; keinerlei Änderungen an Spielregeln.

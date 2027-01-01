@@ -4,14 +4,15 @@
 
 #define GameName "Aeternum Imperium"
 #define GameVersion "1.4.1"
+#define HotfixPayloadHash "2074e812ad8e22bd8b5b381159d7a3d96c5cff8895d43c9ece1031ac5302852f"
 
 [Setup]
 AppId={{7D7594F2-3205-4A49-887A-1AE981B502E2}
 AppName={#GameName}
 AppVersion={#GameVersion}
-AppVerName={#GameName} {#GameVersion}
+AppVerName={#GameName} {#GameVersion} – 3D-Hotfix
 AppPublisher=Aeternum Imperium
-DefaultDirName={localappdata}\Aeternum Imperium\Standardinstallation
+DefaultDirName={localappdata}\Aeternum Imperium
 DefaultGroupName=Aeternum Imperium Standardinstallation
 DisableWelcomePage=no
 DisableDirPage=no
@@ -33,8 +34,8 @@ WizardImageBackColor=#101b26
 WizardSmallImageBackColor=#101b26
 InfoBeforeFile=Vor_der_Installation.txt
 OutputDir=Output
-OutputBaseFilename=Aeternum_Imperium_1.4.1_Setup
-VersionInfoVersion=1.4.1.1
+OutputBaseFilename=Aeternum_Imperium_1.4.1_3D_Hotfix_Setup
+VersionInfoVersion=1.4.1.2
 VersionInfoDescription=Aeternum Imperium Setup
 SetupLogging=yes
 Compression=lzma2
@@ -56,7 +57,7 @@ Name: "{userdesktop}\Aeternum Imperium (Standardinstallation)"; Filename: "{code
 
 [Code]
 var
-  BrowserExe: String;
+  BrowserExe, ExistingDir: String;
 
 function FindBrowser(const ExeName, RelativePath: String): String;
 var
@@ -139,12 +140,75 @@ begin
   else Result := ChromeExe;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function InitializeSetup(): Boolean;
+var Key: String;
 begin
-  BrowserExe := ResolveBrowser;
+  Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{7D7594F2-3205-4A49-887A-1AE981B502E2}_is1';
+  ExistingDir := '';
+  RegQueryStringValue(HKCU, Key, 'InstallLocation', ExistingDir);
+  if ExistingDir = '' then RegQueryStringValue(HKCU, Key, 'Inno Setup: App Path', ExistingDir);
+  Result := True;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if WizardSilent then Exit;
+  if (CurPageID = wpSelectDir) and (ExistingDir <> '') and
+     (CompareText(RemoveBackslashUnlessRoot(ExpandFileName(WizardDirValue)), RemoveBackslashUnlessRoot(ExpandFileName(ExistingDir))) <> 0) then
+  begin
+    MsgBox('Für den Hotfix muss der bereits installierte Spielordner ausgewählt bleiben: ' + ExistingDir, mbError, MB_OK);
+    Result := False;
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var Dir, OldFile, BackupDir, BackupFile, PreviousExe, OldHash: String;
+begin
   Result := '';
+  Dir := RemoveBackslashUnlessRoot(ExpandFileName(ExpandConstant('{app}')));
+  if (ExistingDir <> '') and
+     (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandFileName(ExistingDir))) <> 0) then
+  begin
+    Result := 'Der Hotfix darf keine zweite Installation anlegen. Vorhandener Spielordner: ' + ExistingDir;
+    Exit;
+  end;
+  OldFile := AddBackslash(Dir) + 'Aeternum_Imperium_Standard.html';
+  if not FileExists(OldFile) and FileExists(AddBackslash(Dir) + 'Aeternum_Imperium.html') then
+  begin
+    Result := 'Hier liegt eine ältere Installation mit anderem HTML-Dateinamen. Aus Sicherheitsgründen nicht parallel installieren. Bitte zuerst JSON exportieren und den bisherigen Standardinstaller bzw. die Migration verwenden.';
+    Exit;
+  end;
+  PreviousExe := GetPreviousData('GameBrowser', '');
+  BrowserExe := ResolveBrowser;
+  if (ExistingDir <> '') and (PreviousExe <> '') and (CompareText(PreviousExe, BrowserExe) <> 0) then
+  begin
+    Result := 'Der bisherige Spielbrowser konnte nicht gefunden werden. Der Hotfix ändert das Profil nicht. Bitte das bisherige Spielfenster mit dem ursprünglichen Browser wiederherstellen und JSON sichern.';
+    Exit;
+  end;
   if BrowserExe = '' then
-    Result := 'Das Spielfenster benötigt einen bereits installierten Microsoft Edge oder Google Chrome. Es wurde keiner gefunden. Die Installation wurde nicht verändert.';
+  begin
+    Result := 'Das Spielfenster benötigt einen bereits installierten Microsoft Edge oder Google Chrome. Die Installation wurde nicht verändert.';
+    Exit;
+  end;
+  if FileExists(OldFile) then
+  begin
+    OldHash := GetSHA256OfFile(OldFile);
+    if CompareText(OldHash, '{#HotfixPayloadHash}') <> 0 then
+    begin
+      BackupDir := AddBackslash(Dir) + 'Backups';
+      BackupFile := AddBackslash(BackupDir) + 'vor-3D-Hotfix.html';
+      if not ForceDirectories(BackupDir) then
+      begin Result := 'Sicherungsverzeichnis konnte nicht erstellt werden. Update abgebrochen.'; Exit; end;
+      if not FileExists(BackupFile) then
+      begin
+        if not FileCopy(OldFile, BackupFile, True) then
+        begin Result := 'Spiel-Dateisicherung fehlgeschlagen. Update abgebrochen.'; Exit; end;
+      end;
+      if CompareText(GetSHA256OfFile(BackupFile), OldHash) <> 0 then
+      begin Result := 'Die vorhandene Sicherung stimmt nicht mit der zu aktualisierenden Spiel-Datei überein. Update abgebrochen; vorhandene Sicherung bleibt erhalten.'; Exit; end;
+    end;
+  end;
 end;
 
 procedure RegisterPreviousData(PreviousDataKey: Integer);
@@ -173,3 +237,4 @@ begin
     Url := 'file:///' + Path;
   Result := '--app="' + Url + '" --no-first-run';
 end;
+

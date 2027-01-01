@@ -1,18 +1,20 @@
-﻿Aeternum Imperium 1.4.1 – eigenständige Standardinstallation (Spielstart-Korrektur)
+﻿Aeternum Imperium 1.4.1 – 3D-Hotfix
 
-Bitte das Spiel schließen und einen vorhandenen Spielstand als JSON außerhalb
-des Spielordners sichern. Für die Reparatur denselben Installationsordner wählen.
+Bitte vor dem Update im Spiel unter Einstellungen > Universums-Einstellungen
+einen aktuellen JSON-Spielstand außerhalb des Spielordners exportieren und
+das Spielfenster vollständig schließen.
 
-Der Installer enthält das vollständige Spiel und sein Originalsymbol; es ist
-keine Vorversion und kein zusätzliches Installationsprogramm erforderlich.
-Die Desktop- und Startmenü-Verknüpfungen öffnen das eigene Spielfenster im
-App-Modus von bereits vorhandenem Microsoft Edge oder Google Chrome, ohne
-Adressleiste und Browser-Tabs. Die Auswahl berücksichtigt die bisherige
-HTML-Zuordnung und bleibt bei späteren Reparaturen erhalten. Es wird kein
-neues Browserprofil erzeugt und kein bestehendes Profil gelöscht.
+Eine bestehende Standardinstallation wird im exakt selben Ordner aktualisiert.
+Den vorgeschlagenen bisherigen Ordner nicht ändern (auch wenn er
+„Standardinstallation“ heißt). Eine vorgeschaltete Deinstallation ist nicht
+erforderlich. Die bisherige HTML-Datei wird vor dem Austausch einmal gesichert.
+Beim ersten Öffnen der neuen Version wird der bisherige Spielstand vor der
+Offline-Simulation im bestehenden Autosicherungsplatz gesichert; die manuelle
+Sicherung und die Browser-Einstellungen bleiben erhalten.
 
-Wenn zuvor ein anderer Browser, ein anderes Profil oder ein anderer Dateipfad
-verwendet wurde, bitte den gesicherten JSON-Spielstand importieren.
-
-Keine Administratorrechte, keine PowerShell-Skripte, keine temporär selbst
-kompilierten Startprogramme und keine automatische Browserinstallation.
+Das eigene Spielfenster wird weiterhin per App-Modus des bereits vorhandenen
+Edge oder Chrome gestartet; kein neuer Browser, kein neues Profil und keine
+zusätzlichen Programme. Bei echter Neuinstallation ist der Ordner ohne den
+Zusatz „Standardinstallation“ vorgesehen. Ältere abweichende Dateinamen oder
+Browserprofile nicht blind ändern; vorher JSON exportieren. Bei einer Warnung
+der Sicherheitssoftware die Installation stoppen, nicht den Schutz abschalten.

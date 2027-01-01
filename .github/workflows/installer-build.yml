@@ -1,4 +1,4 @@
-name: Aeternum Imperium - Windows installer candidate
+name: Aeternum Imperium - 1.4.1 3D hotfix Windows build
 on:
   push:
     branches:
@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/installer-build.yml'
       - 'installer/**'
+      - 'hotfix1413d/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,7 +44,19 @@ jobs:
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $dest 'Aeternum_Imperium.html'), $true)
           } finally { $archive.Dispose() }
           if ((Get-FileHash 'installer/payload/Aeternum_Imperium.html').Hash -ne 'e0b6b6cdc5257320e123c84299a9a26fb561794fd0221e5568eb3778f3ed12af') { throw 'Game payload hash mismatch' }
+          Move-Item 'installer/payload/Aeternum_Imperium.html' (Join-Path $env:RUNNER_TEMP 'agame-original.html')
+          python hotfix1413d/patch-3d.py (Join-Path $env:RUNNER_TEMP 'agame-original.html') 'installer/payload/Aeternum_Imperium.html'
+          if ($LASTEXITCODE -ne 0) { throw 'Hotfix source patch failed' }
+          if ((Get-FileHash 'installer/payload/Aeternum_Imperium.html').Hash -ne '2074e812ad8e22bd8b5b381159d7a3d96c5cff8895d43c9ece1031ac5302852f') { throw 'Hotfix payload hash mismatch' }
           if ((Get-FileHash 'installer/assets/Aeternum_Imperium.ico').Hash -ne '592094a4892fac2c1ec73d9cc60d32a7fcc7f1e4fbb41e7afd398b01b4748bba') { throw 'Icon hash mismatch' }
+
+      - name: Real browser desktop and touch WebGL regression
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm install --prefix hotfix1413d --no-save --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          if ($LASTEXITCODE -ne 0) { throw 'Playwright installation failed' }
+          node hotfix1413d/test-3d.cjs installer/payload/Aeternum_Imperium.html visual-proof
+          if ($LASTEXITCODE -ne 0) { throw '3D browser tests failed' }
 
       - name: Download and verify official Inno Setup compiler
         run: |
@@ -66,7 +79,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           & $env:AGAME_ISCC 'installer/Setup.iss'
           if ($LASTEXITCODE -ne 0) { throw 'Inno compiler failed' }
-          $exe = Get-Item 'installer/Output/Aeternum_Imperium_1.4.1_Setup.exe'
+          $exe = Get-Item 'installer/Output/Aeternum_Imperium_1.4.1_3D_Hotfix_Setup.exe'
           if ($exe.Length -lt 10000000) { throw 'Setup size implausible' }
           $hash = (Get-FileHash $exe.FullName).Hash.ToLowerInvariant()
           "Installer SHA256=$hash"
@@ -90,11 +103,17 @@ jobs:
           Write-Host $scan
           "AGAME_SCAN=$scan" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-      - name: Test full installation, repair and uninstall on clean Windows
+      - name: Test genuine upgrade, saved browser state, path guard, repair and fresh installation
         run: |
           $ErrorActionPreference = 'Stop'
           $testDir = Join-Path $env:RUNNER_TEMP 'Agame installation test'
-          if (Test-Path $testDir) { throw 'Test directory already exists' }
+          $otherDir = Join-Path $env:RUNNER_TEMP 'Agame forbidden duplicate'
+          $priorZip = Join-Path $env:RUNNER_TEMP 'agame-original-installer.zip'
+          Invoke-WebRequest -Uri 'https://github.com/schnaftie/Aeternum-Imperium-Releases/releases/download/1.4.1/Aeternum_Imperium_1.4.1_Installer.zip' -OutFile $priorZip
+          if ((Get-FileHash $priorZip).Hash -ne 'cefc2092b53f10ded057a36797789645912c41e62bb59e6a7956c900815815ef') { throw 'Prior installer ZIP hash mismatch' }
+          Expand-Archive $priorZip (Join-Path $env:RUNNER_TEMP 'old-installer')
+          $oldEXE = Join-Path $env:RUNNER_TEMP 'old-installer/Aeternum_Imperium_1.4.1_Setup.exe'
+          if ((Get-FileHash $oldEXE).Hash -ne '6999563a952e039087920acd6328077bf73b0d88ed9463ec65e29b0cdae23019') { throw 'Prior installer EXE hash mismatch' }
           $log = Join-Path $env:RUNNER_TEMP 'agame-setup.log'
           $payload = Join-Path $testDir 'Aeternum_Imperium_Standard.html'
           $icon = Join-Path $testDir 'Aeternum_Imperium.ico'
@@ -104,12 +123,17 @@ jobs:
           $menu = Join-Path $programs 'Aeternum Imperium Standardinstallation/Aeternum Imperium.lnk'
           $expectedAppUrl = ([System.Uri]::new($payload)).AbsoluteUri
           $expectedArgs = '--app="' + $expectedAppUrl + '" --no-first-run'
-          function Install-Game {
-            $p = Start-Process -FilePath $env:AGAME_EXE -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',"/DIR=`"$testDir`"","/LOG=`"$log`"",'/TASKS=desktopicon') -PassThru -Wait
-            if ($p.ExitCode -ne 0) { throw "Installer exit code $($p.ExitCode)" }
-            if ((Get-FileHash $payload).Hash -ne 'e0b6b6cdc5257320e123c84299a9a26fb561794fd0221e5568eb3778f3ed12af') { throw 'Installed HTML does not match' }
+          $shell = New-Object -ComObject WScript.Shell
+          function Run-Setup([string]$exe,[string]$dir,[bool]$explicitDir=$true) {
+            $arguments = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',"/LOG=`"$log`"",'/TASKS=desktopicon')
+            if ($explicitDir) { $arguments += "/DIR=`"$dir`"" }
+            $p = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru
+            if (!$p.WaitForExit(90000)) { $p.Kill(); throw 'Setup timed out' }
+            return $p.ExitCode
+          }
+          function Check-Game([string]$hash) {
+            if ((Get-FileHash $payload).Hash -ne $hash) { throw 'Installed HTML does not match' }
             if ((Get-FileHash $icon).Hash -ne '592094a4892fac2c1ec73d9cc60d32a7fcc7f1e4fbb41e7afd398b01b4748bba') { throw 'Installed icon does not match' }
-            $shell = New-Object -ComObject WScript.Shell
             foreach ($path in @($link,$menu)) {
               if (!(Test-Path $path)) { throw "Missing shortcut: $path" }
               $shortcut = $shell.CreateShortcut($path)
@@ -119,9 +143,35 @@ jobs:
               if (!$shortcut.IconLocation.StartsWith($icon,[StringComparison]::OrdinalIgnoreCase)) { throw 'Incorrect shortcut icon' }
             }
           }
-          Install-Game
-          Write-Host 'PASS: full installation from empty directory, original HTML/ICO and both app-mode shortcuts'
-          $shell = New-Object -ComObject WScript.Shell
+          $oldHash = 'e0b6b6cdc5257320e123c84299a9a26fb561794fd0221e5568eb3778f3ed12af'
+          $newHash = '2074e812ad8e22bd8b5b381159d7a3d96c5cff8895d43c9ece1031ac5302852f'
+          if ((Run-Setup $oldEXE $testDir) -ne 0) { throw 'Original installer failed' }
+          Check-Game $oldHash
+          $initialBrowser = $shell.CreateShortcut($link).TargetPath
+          $profile = Join-Path $env:RUNNER_TEMP 'Agame game save browser test'
+          $seed = Join-Path $env:RUNNER_TEMP 'Agame test save seed.json'
+          node hotfix1413d/test-save.cjs seed $payload $profile $seed
+          if ($LASTEXITCODE -ne 0) { throw 'Prior browser save fixture failed' }
+          # The wrong path must not be used, even in silent mode.
+          if ((Run-Setup $env:AGAME_EXE $otherDir) -eq 0) { throw 'Unsafe duplicate installation accepted' }
+          if (Test-Path (Join-Path $otherDir 'Aeternum_Imperium_Standard.html')) { throw 'Duplicate payload created' }
+          Check-Game $oldHash
+          # Real upgrade uses the previous directory without /DIR.
+          if ((Run-Setup $env:AGAME_EXE $testDir $false) -ne 0) { throw 'Hotfix update failed' }
+          Check-Game $newHash
+          if ($shell.CreateShortcut($link).TargetPath -ne $initialBrowser) { throw 'Browser/profile target changed' }
+          $backup = Join-Path $testDir 'Backups/vor-3D-Hotfix.html'
+          if ((Get-FileHash $backup).Hash -ne $oldHash) { throw 'Previous HTML not backed up' }
+          node hotfix1413d/test-save.cjs verify $payload $profile $seed
+          if ($LASTEXITCODE -ne 0) { throw 'Same-origin save/settings verification failed' }
+          Write-Host 'PASS: existing install upgraded at same path; duplicate path rejected; previous HTML and original browser preserved'
+          $sentinel = Join-Path $testDir 'keep-save-backup.json'
+          Set-Content -Path $sentinel -Value '{"keep":true}'
+          $saveHash = (Get-FileHash $sentinel).Hash
+          if ((Run-Setup $env:AGAME_EXE $testDir $false) -ne 0) { throw 'Repair failed' }
+          Check-Game $newHash
+          if ((Get-FileHash $backup).Hash -ne $oldHash -or (Get-FileHash $sentinel).Hash -ne $saveHash) { throw 'Existing backup altered' }
+          Write-Host 'PASS: repair keeps both backups'
           $target = $shell.CreateShortcut($link).TargetPath
           $browserName = [IO.Path]::GetFileNameWithoutExtension($target)
           $before = @(Get-Process -Name $browserName -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
@@ -132,48 +182,59 @@ jobs:
             Start-Sleep -Seconds 1
             $p = @(Get-CimInstance Win32_Process -Filter "Name='$browserName.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('--app=') -and $_.CommandLine.Contains($expectedAppUrl) })
             if ($p.Count) { $launched = $true }
-            $w = @(Get-Process -Name $browserName -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match 'Aeternum Imperium' })
-            if ($w.Count) { $window = $true }
+            $ww = @(Get-Process -Name $browserName -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match 'Aeternum Imperium' })
+            if ($ww.Count) { $window = $true }
             if ($launched -and $window) { break }
           }
-          if (!$launched) { throw 'Actual shortcut launch did not create an app-mode browser process' }
-          if ($window) { $launchReport = 'PASS: actual shortcut launches app-mode process and game-titled window' } else { $launchReport = 'PASS: actual shortcut launches app-mode process; game window title not observable on hosted runner' }
-          Write-Host $launchReport
+          if (!$launched -or !$window) { throw 'Actual shortcut did not create an app-mode process and game window' }
           Get-Process -Name $browserName -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $before } | Stop-Process -Force -ErrorAction SilentlyContinue
-          $sentinel = Join-Path $testDir 'keep-save-backup.json'
-          Set-Content -Path $sentinel -Value '{"keep":true}'
-          $saveHash = (Get-FileHash $sentinel).Hash
-          Install-Game
-          if ((Get-FileHash $sentinel).Hash -ne $saveHash) { throw 'Existing unrelated file was altered' }
-          Write-Host 'PASS: reinstall/repair, test backup unchanged'
-          $uninstall = Get-ChildItem -LiteralPath $testDir -Filter 'unins*.exe' | Select-Object -First 1
-          if (!$uninstall) { throw 'Uninstaller missing' }
-          $p = Start-Process -FilePath $uninstall.FullName -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru -Wait
-          if ($p.ExitCode -ne 0) { throw "Uninstall failed: $($p.ExitCode)" }
-          if ((Get-FileHash $sentinel).Hash -ne $saveHash) { throw 'Uninstall altered unrelated backup' }
-          if ((Test-Path $payload) -or (Test-Path $link) -or (Test-Path $menu)) { throw 'Uninstall did not remove program files/shortcuts' }
-          Write-Host 'PASS: uninstall preserves unrelated backup'
+          function Remove-Game {
+            $uninstall = Get-ChildItem -LiteralPath $testDir -Filter 'unins*.exe' | Select-Object -First 1
+            if (!$uninstall) { throw 'Uninstaller missing' }
+            $p = Start-Process -FilePath $uninstall.FullName -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru -Wait
+            if ($p.ExitCode -ne 0 -or (Test-Path $payload) -or (Test-Path $link) -or (Test-Path $menu)) { throw 'Uninstall failed' }
+          }
+          Remove-Game
+          if ((Get-FileHash $backup).Hash -ne $oldHash -or (Get-FileHash $sentinel).Hash -ne $saveHash) { throw 'Uninstall altered backup' }
+          # Fresh installation, no preceding game program files or registration.
+          if ((Run-Setup $env:AGAME_EXE $testDir) -ne 0) { throw 'Fresh install failed' }
+          Check-Game $newHash
+          Remove-Game
           $report = @(
-            'Aeternum Imperium 1.4.1 - Windows installer build candidate',
+            'Aeternum Imperium 1.4.1 - 3D hotfix Windows build',
             "Installer SHA256: $env:AGAME_EXE_SHA",
-            'Official Inno Setup 6.7.4: pinned SHA256 and valid Authenticode signature',
-            'PASS: source release and HTML payload hashes',
-            'PASS: Windows fresh install, file hashes, desktop and Start menu native app-mode shortcut targets',
-            $launchReport,
-            'PASS: reinstall preserves unrelated test backup',
-            'PASS: uninstall removes game/shortcuts and preserves unrelated backup',
+            "Game HTML SHA256: $newHash",
+            'PASS: official Inno Setup 6.7.4 pinned hash and valid Authenticode signature',
+            'PASS: real Edge WebGL renderer, 5 desktop/mobile emulated design/size combinations, keyboard/mouse/touch pinch, moon, near zoom, reset, fallback and return',
+            'PASS: prior genuine 1.4.1 installer, previous directory reused, duplicate path refused, original app-mode profile target and HTML backup retained',
+            'PASS: real same-origin Edge IndexedDB save, manual backup, pre-advance autosave and existing settings retained',
+            'PASS: repair, real app-mode process and game-title window, uninstall with backups, full fresh install',
             "Defender: $env:AGAME_SCAN",
-            'Installer binary unsigned; Malwarebytes and visual/user-device tests not performed.'
+            'Installer binary unsigned; Malwarebytes and physical Android/PC device tests not performed.'
           )
           $report | Set-Content -Path 'installer/Output/BUILD_REPORT.txt' -Encoding utf8
+          Copy-Item hotfix1413d/Installationsanleitung.txt installer/Output/Installationsanleitung.txt
+          Copy-Item hotfix1413d/Patchnotes_1.4.1_3D_Hotfix.md installer/Output/Patchnotes_1.4.1_3D_Hotfix.md
 
       - name: Upload tested installer candidate and report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: Aeternum-Imperium-1.4.1-Installer
+          name: Aeternum_Imperium_1.4.1_3D_Hotfix
           path: |
-            installer/Output/Aeternum_Imperium_1.4.1_Setup.exe
+            installer/Output/Aeternum_Imperium_1.4.1_3D_Hotfix_Setup.exe
             installer/Output/BUILD_REPORT.txt
+            installer/Output/Installationsanleitung.txt
+            installer/Output/Patchnotes_1.4.1_3D_Hotfix.md
           if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload actual browser screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Aeternum_Imperium_1.4.1_3D_Hotfix_Visual_Proof
+          path: visual-proof/*.png
+          if-no-files-found: warn
           retention-days: 7
           compression-level: 0
