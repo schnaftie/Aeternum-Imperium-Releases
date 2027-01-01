@@ -1,0 +1,38 @@
+/* Aeternum Imperium: compact comparison table in both existing themes. */
+.colony-panel142{min-width:0;max-width:100%;padding:12px}
+.colony-scroll142{width:100%;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;touch-action:pan-x pan-y;border:1px solid #53677e66;border-radius:8px;scrollbar-width:auto}
+.colony-table142{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0;table-layout:auto;font-variant-numeric:tabular-nums;font-size:.86rem}
+.colony-table142 th,.colony-table142 td{padding:9px 10px;text-align:center;border-right:1px solid #6f879140;border-bottom:1px solid #6f879140;white-space:nowrap}
+.colony-table142 th{font-weight:600;background:#182d3e;color:#e1edf5}
+.colony-table142 td{background:#10202e;color:#dee8f2}
+.colony-table142 tbody tr:nth-child(even):not(.colony-group142) td{background:#142633}
+.colony-table142 .colony-sticky142{position:sticky;left:0;z-index:2;text-align:left;min-width:160px;max-width:190px;background:#1a3043;color:#e1edf5;box-shadow:3px 0 5px #0005}
+.colony-table142 .colony-sticky142 span{display:flex;align-items:center;gap:7px;white-space:normal;line-height:1.15}
+.colony-icon142{width:25px;height:25px;object-fit:cover;border-radius:3px;flex-shrink:0}
+.colony-table142 .colony-group142 th,.colony-table142 .colony-group142 td{padding-block:6px;background:#263a4d;color:#c5d7e7;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+.colony-table142 .colony-total142{background:#20384a!important;min-width:114px;font-weight:650}
+.colony-name142{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:135px;width:100%;max-width:220px;min-height:44px;background:transparent;border:0;color:inherit;font-weight:700;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+.colony-name142 small{display:block;color:#a6bfd3;font-weight:400;margin-top:3px}
+.colony-summary142{padding-top:15px}
+.colony-summary142 .section-title{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.colony-period142{display:flex;gap:5px}
+.colony-period142 button{min-width:49px;min-height:36px}
+.colony-totals142{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:9px 0}
+.colony-totals142>div{display:flex;align-items:center;gap:8px;min-width:0;background:#182d3e;border:1px solid #53677e66;border-radius:6px;padding:8px;color:#c7d9e8}
+.colony-totals142 img{width:33px;height:33px;object-fit:contain;flex-shrink:0}
+.colony-totals142 b{display:block;overflow-wrap:anywhere;color:#f0f7ff;font-size:1.04em}
+html[data-agame-theme157="Redesign"] .colony-table142 th{background:#292238;color:#e3def0}
+html[data-agame-theme157="Redesign"] .colony-table142 td{background:#171523;color:#ebe6f4}
+html[data-agame-theme157="Redesign"] .colony-table142 tbody tr:nth-child(even):not(.colony-group142) td{background:#20192c}
+html[data-agame-theme157="Redesign"] .colony-table142 .colony-sticky142{background:#2b223b;color:#e3def0}
+html[data-agame-theme157="Redesign"] .colony-table142 .colony-group142 th,html[data-agame-theme157="Redesign"] .colony-table142 .colony-group142 td{background:#3a2c4c;color:#dbcaec}
+html[data-agame-theme157="Redesign"] .colony-table142 .colony-total142{background:#352847!important}
+html[data-agame-theme157="Redesign"] .colony-name142 small{color:#c5b7d8}
+html[data-agame-theme157="Redesign"] .colony-totals142>div{background:#292238;color:#d9cce9;border-color:#77638c}
+@media(max-width:600px){
+ .colony-panel142{padding:7px}.colony-table142{font-size:.77rem}
+ .colony-table142 th,.colony-table142 td{padding:7px 8px}
+ .colony-table142 .colony-sticky142{min-width:117px;max-width:128px}
+ .colony-icon142{width:20px;height:20px}.colony-table142 .colony-sticky142 span{gap:4px}
+ .colony-name142{min-width:128px}.colony-totals142{grid-template-columns:1fr}
+}

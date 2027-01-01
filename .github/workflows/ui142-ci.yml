@@ -1,0 +1,54 @@
+name: Aeternum Imperium - 1.4.2 UI development verification
+on:
+  push:
+    branches:
+      - development/1.4.2
+    paths:
+      - 'ui142/**'
+      - '.github/workflows/ui142-ci.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Reproduce exact hotfix baseline and 1.4.2 UI candidate
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'agame-release-1.4.1.zip'
+          Invoke-WebRequest -Uri 'https://github.com/schnaftie/Aeternum-Imperium-Releases/releases/download/1.4.1/Aeternum_Imperium_1.4.1_Windows.zip' -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne 'e7e5e74bd2b6e9510bd567ab39a1eced1f31bc1d35cc6b7eeac9dffdae4725f1') { throw 'Baseline ZIP hash mismatch' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry('Aeternum_Imperium.html'), (Join-Path $env:RUNNER_TEMP 'agame-original.html'), $true)
+          } finally { $archive.Dispose() }
+          python hotfix1413d/patch-3d.py (Join-Path $env:RUNNER_TEMP 'agame-original.html') hotfix.html
+          if ($LASTEXITCODE -ne 0) { throw 'Hotfix baseline patch failed' }
+          python ui142/patch142.py hotfix.html candidate142.html
+          if ($LASTEXITCODE -ne 0) { throw 'UI patch failed' }
+          if ((Get-FileHash candidate142.html).Hash -ne '8b6d14865f9451412ba790f9038852927a97c65fa74371c9b0aff11238a31d19') { throw 'Candidate hash mismatch' }
+      - name: Real engine and browser UI tests
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node ui142/test142.cjs candidate142.html
+          if ($LASTEXITCODE -ne 0) { throw 'UI logic test failed' }
+          npm install --prefix ui142 --no-save --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          if ($LASTEXITCODE -ne 0) { throw 'Playwright installation failed' }
+          node ui142/test142-browser.cjs candidate142.html visual-proof142
+          if ($LASTEXITCODE -ne 0) { throw 'Browser test failed' }
+      - name: Upload verification screenshots only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: UI142-verification
+          path: visual-proof142/*.png
+          if-no-files-found: warn
+          retention-days: 7
