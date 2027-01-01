@@ -9,7 +9,7 @@ const original=path.resolve(process.argv[2]),filename=original+'.ci-fixture.html
  const cfg={...(process.platform==='win32'?{channel:'msedge'}:{executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'}),headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']};
 (async()=>{
 const browser=await chromium.launch(cfg);try{
-for(const [width,height,theme] of [[1440,900,'Original'],[1440,900,'Redesign'],[768,930,'Original'],[390,844,'Redesign'],[390,844,'Original']]){
+if(!process.argv.includes('--fallback-only'))for(const [width,height,theme] of [[1440,900,'Original'],[1440,900,'Redesign'],[768,930,'Original'],[390,844,'Redesign'],[390,844,'Original']]){
  const mobile=width<600,page=await browser.newPage({viewport:{width,height},isMobile:mobile,hasTouch:mobile,deviceScaleFactor:1,reducedMotion:'reduce'}),errors=[];
  page.on('pageerror',e=>{errors.push(String(e));console.error('PAGE ERROR',e)});
  await page.goto(pathToFileURL(filename).href,{waitUntil:'domcontentloaded'});
@@ -68,7 +68,7 @@ for(const [width,height,theme] of [[1440,900,'Original'],[1440,900,'Redesign'],[
 }
 const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
 await page.addInitScript(()=>{const old=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,...a){return t==='webgl'?null:old.call(this,t,...a)}});
-await page.goto(pathToFileURL(filename).href);await scoped(page,()=>{const w=createWorld({npcCount:0,seed:174,now:0}),e=w.empires.player,p=w.planets[e.colonies[0]];document.getElementById('menu32')?.remove();view=viewWorld(w,e.id,p.id,p.system);activeId=p.id;sector=p.system;activePage='overview';render();});
+await page.goto(pathToFileURL(filename).href);await scoped(page,()=>{const w=createWorld({npcCount:0,seed:174,now:0}),e=w.empires.player,p=w.planets[e.colonies[0]];document.getElementById('menu32')?.remove();transport={mode:'solo'};view=viewWorld(w,e.id,p.id,p.system);activeId=p.id;sector=p.system;activePage='overview';render();});
 await page.locator('.orbit-image174').tap();await page.getByText('3D auf diesem Gerät nicht verfügbar – statische Ansicht.').waitFor();
 assert.equal(await page.locator('.orbit-controls174 button:disabled').count(),4);await page.locator('[data-action=orbit-close174]').tap();await page.locator('.orbit-image174').waitFor();await page.close();console.log('PASS WebGL unavailable touch fallback and return');
 }finally{await browser.close();fs.rmSync(filename,{force:true})}

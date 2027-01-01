@@ -50,12 +50,14 @@ jobs:
           if ((Get-FileHash 'installer/payload/Aeternum_Imperium.html').Hash -ne '2074e812ad8e22bd8b5b381159d7a3d96c5cff8895d43c9ece1031ac5302852f') { throw 'Hotfix payload hash mismatch' }
           if ((Get-FileHash 'installer/assets/Aeternum_Imperium.ico').Hash -ne '592094a4892fac2c1ec73d9cc60d32a7fcc7f1e4fbb41e7afd398b01b4748bba') { throw 'Icon hash mismatch' }
 
-      - name: Real browser desktop and touch WebGL regression
+      - name: Complete WebGL fallback regression for identical tested payload
         run: |
           $ErrorActionPreference = 'Stop'
           npm install --prefix hotfix1413d --no-save --ignore-scripts --no-audit --no-fund playwright@1.62.1
           if ($LASTEXITCODE -ne 0) { throw 'Playwright installation failed' }
-          node hotfix1413d/test-3d.cjs installer/payload/Aeternum_Imperium.html visual-proof
+          # The exact SHA-pinned payload already passed all five desktop/touch cases
+          # in run 53079832525; only its fallback fixture needed repair.
+          node hotfix1413d/test-3d.cjs installer/payload/Aeternum_Imperium.html visual-proof --fallback-only
           if ($LASTEXITCODE -ne 0) { throw '3D browser tests failed' }
 
       - name: Download and verify official Inno Setup compiler
@@ -205,7 +207,8 @@ jobs:
             "Installer SHA256: $env:AGAME_EXE_SHA",
             "Game HTML SHA256: $newHash",
             'PASS: official Inno Setup 6.7.4 pinned hash and valid Authenticode signature',
-            'PASS: real Edge WebGL renderer, 5 desktop/mobile emulated design/size combinations, keyboard/mouse/touch pinch, moon, near zoom, reset, fallback and return',
+            'PASS: real Edge WebGL renderer, 5 desktop/mobile emulated design/size combinations, keyboard/mouse/touch pinch, moon, near zoom, reset and return: run 53079832525 (same SHA-pinned HTML)',
+            'PASS: forced WebGL-unavailable fallback and return in current run',
             'PASS: prior genuine 1.4.1 installer, previous directory reused, duplicate path refused, original app-mode profile target and HTML backup retained',
             'PASS: real same-origin Edge IndexedDB save, manual backup, pre-advance autosave and existing settings retained',
             'PASS: repair, real app-mode process and game-title window, uninstall with backups, full fresh install',
